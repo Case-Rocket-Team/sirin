@@ -269,8 +269,8 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
         accel_var_f2ps4: 0.001272,
         accel_bias_var_f2ps4: 1e-5,
         gyro_var_rad2ps2: 3.668276077e-7,
-        gyro_bias_var_rad2ps2: 1e-10,        // σ ≈ 0.00105 rad/s (≈ 0.06 °/s)
-        baro_var_ft2: 100.0,              // σ = 10 ft (≈ 3 m
+        gyro_bias_var_rad2ps2: 1e-10,       // σ ≈ 0.00105 rad/s (≈ 0.06 °/s)
+        baro_var_ft2: 10.0,
         magn_covar_gauss2: [                // σ = 3.2 mG (x, y), 4.1 mG (z)
             0.025 * 0.025, 0.0, 0.0,
             0.0, 0.025 * 0.025, 0.0,
@@ -492,11 +492,12 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
         inject_counter += 1;
 
         // Only inject magnetometer readings when the board is nearly still and the reading is new
+        // Max rotation speed: 25 deg/s
         const MAG_MAX_GYRO_UDPS: f32 = 25_000_000.0;
+
         const MAG_MAX_ACCEL_ERR_UG: f32 = 100_000.0;
-        // The board must stay still this long before readings are injected. Mag averages over a timeframe so
-        // an extended duration is needed to obtain real values
-        const MAG_SETTLE_MS: u64 = 750;
+        // The board must stay still this long before readings are injected
+        const MAG_SETTLE_MS: u64 = 100;
         if let Ok(m) = &sirin.data.magnetometer.mag {
             let new_mag = last_mag != Some((m.x, m.y, m.z));
             last_mag = Some((m.x, m.y, m.z));
@@ -548,16 +549,6 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
         if datastate.altitude.value as f64 > max_altitude.value {
             max_altitude = (datastate.altitude.value as f64).with_units();
         }
-
-        /*info!("Calculate barometric altitude");
-        if let Ok(pressure) = sirin.data.baro.pressure {
-            let measured_altitude = approx_pressure_altitude(pressure.convert());
-            state.altitude = measured_altitude - initial_altitude;
-            if state.altitude.value > max_altitude.value {
-                max_altitude = state.altitude;
-            }
-        }
-        //info!("Altitude calculated");*/
 
         let accel_mag_squared = if let Ok(accel) = &sirin.data.imu.accel {
             let x_f64: MicroGs<f64> = (accel.x.value as f64).with_units();

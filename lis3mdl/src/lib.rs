@@ -222,15 +222,16 @@ impl <S: SpiHandle> Lis3mdl<S> {
 
         // 0: temperature sensor disabled   
         // 11: ultrahigh performance mode
-        // 100: 10Hz
-        self.write_reg(RegCtrlReg1, 0b0_11_100_0_0 as u8).await?;
+        // 11_xxx_1: 155Hz
+        self.write_reg(RegCtrlReg1, 0b0_11_111_1_0 as u8).await?;
         // 00: +- 4gauss range
         self.write_reg(RegCtrlReg2, 0b0_00_00000 as u8).await?;
         // 00: continuous-conversion mode
         self.write_reg(RegCtrlReg3, 0b000000_00 as u8).await?;
         // 11: Z axis ultrahigh performance
         self.write_reg(RegCtrlReg4, 0b0000_11_00 as u8).await?;
-        self.write_reg(RegCtrlReg5, 0b00000000 as u8).await?;
+        // 1: output registers not updated until MSb and LSb have been read
+        self.write_reg(RegCtrlReg5, 0b01000000 as u8).await?;
 
         self.write_reg(RegOffsetXL, 0x00).await?;
         self.write_reg(RegOffsetXH, 0x00).await?;
