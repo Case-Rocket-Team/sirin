@@ -984,8 +984,8 @@ impl <S: SpiHandle> Lsm6dsv32x<S> {
 
           // Accelerometer setup
           // 000: high performance mode
-          // 1100: 7.68 kHz ODR
-          self.write_reg(RegCtrl1, 0b0_000_1100 as u8).await?;
+          // 0111: 240 Hz ODR
+          self.write_reg(RegCtrl1, 0b0_000_0111 as u8).await?;
           // 100: LPF2 bandwidth ODR/100 (~77 Hz at 7.68 kHz), used once LPF2 is enabled in CTRL9
           // 11: +- 32g FS
           self.write_reg(RegCtrl8, 0b100_0_0_1_11 as u8).await?;
@@ -995,8 +995,8 @@ impl <S: SpiHandle> Lsm6dsv32x<S> {
  
           // Gyroscope setup
           // 000: high performance mode
-          // 1100: 7.68 kHz ODR
-          self.write_reg(RegCtrl2, 0b0_000_1100 as u8).await?;
+          // 0111: 240 Hz ODR
+          self.write_reg(RegCtrl2, 0b0_000_0111 as u8).await?;
           // 101: LPF1 bandwidth
           // 0100: +-2000dps FS
           self.write_reg(RegCtrl6, 0b0_101_0100 as u8).await?;

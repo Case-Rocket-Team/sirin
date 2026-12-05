@@ -371,6 +371,7 @@ impl <S: SpiHandle> Rfm9<S> {
         let lna = self.read_reg(RegLna).await?;
         self.write_reg(RegLna, lna | 0x03).await?;
         self.write_reg(RegModemConfig3, 0x04).await?;
+        self.configure_modem().await?;
         self.calibrate().await?;
         self.set_mode(Mode::Stdby).await?;
         Ok(())
@@ -435,9 +436,10 @@ impl <S: SpiHandle> Rfm9<S> {
         Ok(())
     }
 
-    pub async fn use_explicit_headers(&mut self) -> Result<(), Error> {
-        //let config1 = self.read_reg(RegModemConfig1).await?;
-        self.write_reg(RegModemConfig1, 0x72).await?;
+    /// LoRa link settings, applied in `init()`
+    pub async fn configure_modem(&mut self) -> Result<(), Error> {
+        // bw=1000 (250 kHz), coding rate=001 (4/5), explicit header=0
+        self.write_reg(RegModemConfig1, 0b1000_001_0).await?;
         Ok(())
     }
 
@@ -445,7 +447,6 @@ impl <S: SpiHandle> Rfm9<S> {
         let len: u8 = data.len().try_into().unwrap();
 
         self.set_mode(Mode::Stdby).await?;
-        self.use_explicit_headers().await?;
 
         self.write_reg(RegIrqFlagsMask, 0).await?;
         self.write_reg(RegIrqFlags, 0b0000_1000).await?;

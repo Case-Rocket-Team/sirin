@@ -168,7 +168,7 @@ fn angular_vel_to_vec3f(w: &ImuData) -> Option<vec3f> {
 
 
 /* 
-Sirin B Magnetometer calibration inside Test Rocket ebay
+/// Sirin B Magnetometer calibration inside El Diablo ebay
 const MAG_HARD_IRON_UT: [f32; 3] = [-74.704506, -169.0767, -71.9992];
 const MAG_SOFT_IRON: [[f32; 3]; 3] = [
     [1.0387778, -0.00072778534, -0.046094228],
@@ -184,14 +184,23 @@ const MAG_SOFT_IRON: [[f32; 3]; 3] = [
     [0.042993855, 0.9750613, 0.007590707],
     [-0.019891627, 0.007590707, 1.0341376],
 ];
-*/
 
-/// Sirin D Magnetometer calibration inside Luke's L1 Ebay
+
+/// Sirin D Magnetometer calibration inside Luke's L1 Ebay + Blue Raven
 const MAG_HARD_IRON_UT: [f32; 3] = [-28.617245, 43.30164, -22.6641];
 const MAG_SOFT_IRON: [[f32; 3]; 3] = [
     [1.002862, 0.035722543, 0.018164534],
     [0.035722543, 1.0655078, -0.03196912],
     [0.018164534, -0.03196912, 0.93828887],
+];
+*/
+
+/// Sirin D Magnetometer calibration inside Luke's L1 Ebay - No Blue Raven
+const MAG_HARD_IRON_UT: [f32; 3] = [-26.390026, 48.56997, -44.31742];
+const MAG_SOFT_IRON: [[f32; 3]; 3] = [
+    [1.0038786, 0.041618392, 0.016957337],
+    [0.041618392, 1.0593454, -0.028660094],
+    [0.016957337, -0.028660094, 0.94296783],
 ];
 
 /// Magnetometer reading after the same hard/soft-iron calibration the filter
