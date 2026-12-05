@@ -171,8 +171,15 @@ pub struct SirinDataState{
     pub pos: Pos,
     pub vel: Vel,
     pub rot_quaternion: Quaternion<f32>,
-    pub voltage: MatchVoltage 
+    pub voltage: MatchVoltage,
+    // 3-bit value where a 1 indicates if baro, gps, and magnetometer were rejected from
+    // the EKF this loop, respectively
+    pub lockout: u8,
 }
+
+pub const LOCKOUT_BARO: u8 = 0b100;
+pub const LOCKOUT_GPS: u8 = 0b010;
+pub const LOCKOUT_MAG: u8 = 0b001;
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone, SongSize, FromSong, ToSong)]

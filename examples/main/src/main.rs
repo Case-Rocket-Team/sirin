@@ -17,7 +17,7 @@ use w25qx::W25Q;
 use {defmt_rtt as _, panic_probe as _};
 use sirin::{Radio, Sirin, error::SirinError, flash::Flash, gps::{GPS_FIX, gps_task, gps_task_with_nav_db}, io::{EKF_DEBUG, FLASH_LOGGING_ENABLED, IN_CHANNEL, OUT_CHANNEL, broadcast, broadcast_log, flash_io_task, log_to_flash, radio_io_task, send_packet, send_packet_reliable,set_flash_logging_enabled, set_usb_broadcasting_enabled, set_usb_exporting, try_receive_packet, usb_input_task, usb_output_task}, packet::{SirinDataState, GpsFixType, InPacket, IoChannel, IoPacket, Log, LogEntry, OutPacket, PacketError, Page, SirinData, SirinState}, song::{FromSong, SongSize}, spi::SpiDev, state::{Accel, AngularVel, ErrorState, NominalState, Pos, Vel}, subsystems::measure_sirin, sync::Mutex, time::{duration_since_epoch, set_duration_since_epoch}, uunit::{Gs, Meters, MetersPerSecond2, MicroGs, WithUnits}};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, channel::{Channel, TrySendError}, pubsub::{PubSubBehavior, Publisher, Subscriber}};
-use sirin_shared::{mode::SirinMode, physics::approx_pressure_altitude, time::AbsoluteTimeReference};
+use sirin_shared::{mode::SirinMode, packet::{LOCKOUT_BARO, LOCKOUT_GPS, LOCKOUT_MAG}, physics::{approx_pressure_altitude, speed_of_sound_sq}, time::AbsoluteTimeReference};
 use sirin::song::SongDiscriminant;
 use sirin::packet::MatchVoltage;
 use nalgebra as na;
@@ -285,7 +285,8 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
     };
 
     let t_us = Instant::now().as_micros() as u32;
-    let mut inject_counter = 0;
+    // Baro is locked out while transonic
+    let mut baro_locked_out = false;
     // Last raw magnetometer reading so each sample is injected only once
     let mut last_mag: Option<(i16, i16, i16)> = None;
     // When the board last became still
@@ -457,11 +458,14 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
 
         filter.inject_imu(&sirin.data.imu, Instant::now().as_micros() as u32);
 
+        // GPS to be locked out during flight
+        let gps_locked_out = !config::GPS_IN_FLIGHT && state.mode == SirinMode::Flight;
+
         if let Some(fix) = GPS_FIX.try_take() {
             let new_3d_fix = fix.fix_type == GpsFixType::Fix3d;
             state.gps_fix = fix;
             // Only inject a new 3D fix
-            if new_3d_fix {
+            if new_3d_fix && !gps_locked_out {
                 let f = &state.gps_fix;
                 let ecef = [f.pos.x.value, f.pos.y.value, f.pos.z.value];
                 let (pad, r) = *gps_pad.get_or_insert_with(|| {
@@ -489,8 +493,6 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
             }
         } 
 
-        inject_counter += 1;
-
         // Only inject magnetometer readings when the board is nearly still and the reading is new
         // Max rotation speed: 25 deg/s
         const MAG_MAX_GYRO_UDPS: f32 = 25_000_000.0;
@@ -498,36 +500,56 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
         const MAG_MAX_ACCEL_ERR_UG: f32 = 100_000.0;
         // The board must stay still this long before readings are injected
         const MAG_SETTLE_MS: u64 = 100;
+        let calm = match (&sirin.data.imu.angular_vel, &sirin.data.imu.accel) {
+            (Ok(w), Ok(a)) => {
+                let w2 = [w.x.value, w.y.value, w.z.value].iter().map(|&v| (v as f32) * (v as f32)).sum::<f32>();
+                let a2 = [a.x.value, a.y.value, a.z.value].iter().map(|&v| (v as f32) * (v as f32)).sum::<f32>();
+                let a_lo = 1_000_000.0 - MAG_MAX_ACCEL_ERR_UG;
+                let a_hi = 1_000_000.0 + MAG_MAX_ACCEL_ERR_UG;
+                w2 < MAG_MAX_GYRO_UDPS * MAG_MAX_GYRO_UDPS && a2 > a_lo * a_lo && a2 < a_hi * a_hi
+            }
+            _ => false,
+        };
+        if !calm {
+            calm_since = None;
+        } else if calm_since.is_none() {
+            calm_since = Some(Instant::now());
+        }
+        let mag_locked_out = !calm_since.is_some_and(|t| Instant::now() - t >= Duration::from_millis(MAG_SETTLE_MS));
+
         if let Ok(m) = &sirin.data.magnetometer.mag {
             let new_mag = last_mag != Some((m.x, m.y, m.z));
             last_mag = Some((m.x, m.y, m.z));
 
-            let calm = match (&sirin.data.imu.angular_vel, &sirin.data.imu.accel) {
-                (Ok(w), Ok(a)) => {
-                    let w2 = [w.x.value, w.y.value, w.z.value].iter().map(|&v| (v as f32) * (v as f32)).sum::<f32>();
-                    let a2 = [a.x.value, a.y.value, a.z.value].iter().map(|&v| (v as f32) * (v as f32)).sum::<f32>();
-                    let a_lo = 1_000_000.0 - MAG_MAX_ACCEL_ERR_UG;
-                    let a_hi = 1_000_000.0 + MAG_MAX_ACCEL_ERR_UG;
-                    w2 < MAG_MAX_GYRO_UDPS * MAG_MAX_GYRO_UDPS && a2 > a_lo * a_lo && a2 < a_hi * a_hi
-                }
-                _ => false,
-            };
-            if !calm {
-                calm_since = None;
-            } else if calm_since.is_none() {
-                calm_since = Some(Instant::now());
-            }
-            let settled = calm_since.is_some_and(|t| Instant::now() - t >= Duration::from_millis(MAG_SETTLE_MS));
-
-            if new_mag && settled {
+            if new_mag && !mag_locked_out {
                 filter.inject_magn(&sirin.data.magnetometer, Instant::now().as_micros() as u32);
             }
         }
+
+        // Baro lockout above Mach 0.8, to resume below Mach 0.75
+        let v = filter.velocity();
+        let v_sq = (v.x.value * v.x.value + v.y.value * v.y.value + v.z.value * v.z.value) as f64;
+        let alt_msl = initial_altitude.value + filter.position().z.value as f64;
+        let mach_sq = v_sq / speed_of_sound_sq(alt_msl.with_units());
+        if baro_locked_out {
+            if mach_sq < config::BARO_RESUME_MACH * config::BARO_RESUME_MACH {
+                baro_locked_out = false;
+                info!("Baro injection resumed");
+            }
+        } else if mach_sq > config::BARO_LOCKOUT_MACH * config::BARO_LOCKOUT_MACH {
+            baro_locked_out = true;
+            info!("Baro injection locked out (transonic)");
+        }
+
         if let Ok(pressure) = sirin.data.baro.pressure {
-            if inject_counter % 1 == 0{
+            if !baro_locked_out {
                 filter.inject_baro(approx_pressure_altitude(pressure.convert()) - initial_altitude, Instant::now().as_micros() as u32);
             }
         }
+
+        let lockout = (if baro_locked_out { LOCKOUT_BARO } else { 0 })
+            | (if gps_locked_out { LOCKOUT_GPS } else { 0 })
+            | (if mag_locked_out { LOCKOUT_MAG } else { 0 });
 
         if config::EKF_DEBUG_ENABLED {
             EKF_DEBUG.signal(filter.debug_snapshot(sirin.data.time));
@@ -544,6 +566,7 @@ async fn main_task(sirin: &'static mut Sirin) -> Result<(), SirinError> {
             vel: filter.velocity(),
             rot_quaternion: filter.attitude(),
             voltage: sirin.match_sense.read(),
+            lockout,
         };
 
         if datastate.altitude.value as f64 > max_altitude.value {

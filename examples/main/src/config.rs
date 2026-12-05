@@ -31,3 +31,8 @@ pub const EKF_DEBUG_ENABLED: bool = false;
 // Doubles radio airtime, so consider turning off for flights
 pub const EKF_DEBUG_RADIO_ENABLED: bool = false;
 
+//EKF measurement lockouts
+pub const BARO_LOCKOUT_MACH: f64 = 0.8;
+pub const BARO_RESUME_MACH: f64 = 0.75;
+pub const GPS_IN_FLIGHT: bool = false;
+
